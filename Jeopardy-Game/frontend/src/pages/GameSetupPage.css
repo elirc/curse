@@ -1,0 +1,160 @@
+/**
+ * Game Setup Page Styles
+ */
+
+.setup-page {
+    padding: var(--space-8) 0;
+    max-width: 600px;
+    margin: 0 auto;
+}
+
+.page-header {
+    text-align: center;
+    margin-bottom: var(--space-8);
+}
+
+.page-title {
+    font-size: var(--text-3xl);
+    font-weight: 700;
+    color: var(--color-gold);
+    margin-bottom: var(--space-2);
+}
+
+.page-subtitle {
+    font-size: var(--text-lg);
+    color: var(--color-text-muted);
+}
+
+.setup-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+}
+
+/* Add Player Section */
+.add-player-section {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-6);
+}
+
+.add-player-section h2 {
+    font-size: var(--text-lg);
+    margin-bottom: var(--space-4);
+}
+
+.add-player-form {
+    display: flex;
+    gap: var(--space-3);
+}
+
+.add-player-form .input {
+    flex: 1;
+}
+
+/* Players Section */
+.players-section {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-6);
+}
+
+.players-section h2 {
+    font-size: var(--text-lg);
+    margin-bottom: var(--space-4);
+}
+
+.empty-players {
+    text-align: center;
+    padding: var(--space-8);
+    color: var(--color-text-muted);
+    border: 1px dashed var(--color-border);
+    border-radius: var(--radius-md);
+}
+
+.players-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.player-card {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    background: var(--color-surface-elevated);
+    border-radius: var(--radius-md);
+    border-left: 4px solid var(--color-gold);
+}
+
+.player-number {
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-primary);
+    border-radius: 50%;
+    font-size: var(--text-sm);
+    font-weight: 600;
+}
+
+.player-name {
+    flex: 1;
+    font-weight: 500;
+}
+
+.remove-btn {
+    background: none;
+    border: none;
+    color: var(--color-text-muted);
+    font-size: var(--text-xl);
+    cursor: pointer;
+    padding: var(--space-1);
+    line-height: 1;
+    transition: color var(--transition-fast);
+}
+
+.remove-btn:hover {
+    color: var(--color-incorrect);
+}
+
+/* Actions */
+.setup-actions {
+    display: flex;
+    gap: var(--space-4);
+    justify-content: center;
+}
+
+.error-state {
+    text-align: center;
+    padding: var(--space-16);
+}
+
+.error-state h2 {
+    font-size: var(--text-2xl);
+    margin-bottom: var(--space-4);
+}
+
+.error-state p {
+    color: var(--color-text-muted);
+    margin-bottom: var(--space-6);
+}
+
+/* Mobile */
+@media (max-width: 640px) {
+    .add-player-form {
+        flex-direction: column;
+    }
+
+    .setup-actions {
+        flex-direction: column;
+    }
+
+    .setup-actions .btn {
+        width: 100%;
+    }
+}

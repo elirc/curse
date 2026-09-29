@@ -1,0 +1,198 @@
+// Prisma Schema for Jeopardy Game
+// Full-featured with Users, Friends, Sharing, and Game content
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+// ============================================
+// USER & AUTHENTICATION MODELS
+// ============================================
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  username     String    @unique
+  passwordHash String?
+  googleId     String?   @unique
+  avatarUrl    String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  ownedGames       Game[]
+  gameShares       GameShare[]
+  sentRequests     FriendRequest[] @relation("SentRequests")
+  receivedRequests FriendRequest[] @relation("ReceivedRequests")
+  friends          Friendship[]    @relation("UserFriends")
+  friendOf         Friendship[]    @relation("FriendOf")
+  passwordResets   PasswordReset[]
+  hostedSessions   GameSession[]
+
+  @@map("users")
+}
+
+model PasswordReset {
+  id        String    @id @default(cuid())
+  token     String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@map("password_resets")
+}
+
+// ============================================
+// FRIEND SYSTEM MODELS
+// ============================================
+
+model FriendRequest {
+  id         String   @id @default(cuid())
+  senderId   String
+  receiverId String
+  status     String   @default("PENDING")
+  sender     User     @relation("SentRequests", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User     @relation("ReceivedRequests", fields: [receiverId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([senderId, receiverId])
+  @@map("friend_requests")
+}
+
+model Friendship {
+  id        String   @id @default(cuid())
+  userId    String
+  friendId  String
+  user      User     @relation("UserFriends", fields: [userId], references: [id], onDelete: Cascade)
+  friend    User     @relation("FriendOf", fields: [friendId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, friendId])
+  @@map("friendships")
+}
+
+// ============================================
+// GAME CONTENT MODELS
+// ============================================
+
+model Game {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  ownerId     String
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  isPublic    Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  categories Category[]
+  shares     GameShare[]
+  sessions   GameSession[]
+
+  @@map("games")
+}
+
+model GameShare {
+  id        String   @id @default(cuid())
+  gameId    String
+  userId    String
+  canEdit   Boolean  @default(false)
+  game      Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([gameId, userId])
+  @@map("game_shares")
+}
+
+model Category {
+  id           String     @id @default(cuid())
+  gameId       String
+  name         String
+  displayOrder Int        @default(0)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  game      Game       @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  questions Question[]
+
+  @@map("categories")
+}
+
+model Question {
+  id            String   @id @default(cuid())
+  categoryId    String
+  clueText      String
+  answer        String
+  pointValue    Int
+  isDailyDouble Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  category       Category        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  answerAttempts AnswerAttempt[]
+
+  @@unique([categoryId, pointValue])
+  @@map("questions")
+}
+
+// ============================================
+// GAME SESSION MODELS
+// ============================================
+
+model GameSession {
+  id        String   @id @default(cuid())
+  gameId    String
+  hostId    String?
+  status    String   @default("WAITING")
+  startedAt DateTime @default(now())
+  endedAt   DateTime?
+
+  game    Game            @relation(fields: [gameId], references: [id])
+  host    User?           @relation(fields: [hostId], references: [id])
+  players Player[]
+  answers AnswerAttempt[]
+
+  @@map("game_sessions")
+}
+
+model Player {
+  id           String   @id @default(cuid())
+  sessionId    String
+  name         String
+  score        Int      @default(0)
+  color        String   @default("#D4AF37")
+  displayOrder Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  session        GameSession     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  answerAttempts AnswerAttempt[]
+
+  @@map("players")
+}
+
+model AnswerAttempt {
+  id            String      @id @default(cuid())
+  sessionId     String
+  playerId      String
+  questionId    String
+  response      String?
+  isCorrect     Boolean
+  pointsAwarded Int
+  attemptedAt   DateTime    @default(now())
+
+  session  GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  player   Player      @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  question Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@map("answer_attempts")
+}
