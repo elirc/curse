@@ -1,5 +1,7 @@
 # Jeopardy Game - Development Build Order
 
+> *Checked against the repo on 2026-10-06:* every file listed below exists under `backend/` or `frontend/`. The database is SQLite (`backend/prisma/schema.prisma`), not PostgreSQL; see [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) for how the finished app fits together and [README.md](README.md#known-gaps) for what is still missing.
+
 ## Why This Build Order Matters
 
 Building software is like constructing a house - you need a solid foundation before adding the fancy features. This guide explains **why** we build each component in a specific order and **how** each piece depends on the previous ones.
@@ -115,7 +117,7 @@ frontend/src/
 **Files to create:**
 ```
 backend/
-├── Session, Player, Round models in schema.prisma
+├── GameSession, Player, AnswerAttempt models in schema.prisma
 ├── routes/sessionRoutes.js
 ├── controllers/sessionController.js
 └── services/sessionService.js
@@ -178,7 +180,7 @@ frontend/src/
 **Files to create:**
 ```
 backend/
-├── Friendship, GameShare models
+├── FriendRequest, Friendship, GameShare models
 ├── routes/friendRoutes.js & shareRoutes.js
 ├── controllers/friendController.js & shareController.js
 └── services/friendService.js & shareService.js
@@ -229,6 +231,8 @@ Game Board → Question Modal (board shows questions, modal handles them)
 ```
 
 ## Testing Strategy By Phase
+
+> **Status (checked 2026-10-06):** none of these tests exist yet. `backend/package.json` has `jest` and `supertest` and an `npm test` script, but there are no test files, and `src/app.js` calls `app.listen` when it is required, so a supertest file would have to move that call (e.g. into a separate `server.js`) first. Treat this section as the plan.
 
 ### Phase 1 Testing
 - **Unit Tests:** Individual functions (password hashing, JWT creation)

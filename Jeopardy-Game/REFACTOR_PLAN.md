@@ -1,5 +1,24 @@
 # Jeopardy Game - Refactoring & Feature Plan
 
+> **Status note (checked against the code 2026-10-06).** This is the January 2026 plan, kept as written below; the unchecked boxes were never updated. What actually shipped:
+>
+> | Plan | Reality in the repo |
+> |---|---|
+> | PostgreSQL + Prisma enums | SQLite (`schema.prisma`), status fields are plain strings; the one committed migration is a stale PostgreSQL one |
+> | `Session` / `AnsweredQuestion` models | `GameSession`, `Player`, `AnswerAttempt` |
+> | `Category.order` with `@@unique([gameId, order])` | `Category.displayOrder`, no unique constraint |
+> | `Question.question` | `Question.clueText` |
+> | Passport.js Google OAuth (`GET /google`, `/google/callback`) | `POST /api/auth/google` that trusts the request body; the frontend sends mock data |
+> | Reset email via nodemailer | Reset token logged and returned in the response; no `emailService.js`/`passport.js`/`email.js` |
+> | JWT in an httpOnly cookie | JWT in `localStorage`, sent as a Bearer header |
+> | Category and question routes under `/api/games/:gameId/categories` and `/questions` | Implemented as `PUT /api/games/:gameId/categories/:categoryId`, `POST /api/games/:gameId/categories/:categoryId/questions`, `DELETE /api/games/:gameId/questions/:questionId`; the separate `categoryRoutes.js`/`questionRoutes.js` are unmounted |
+> | Sharing at `/api/games/:gameId/share` | `/api/games/:gameId/shares` |
+> | `/logout` endpoint | Not implemented (logout just clears `localStorage`) |
+> | Frontend `hooks/`, `components/editor/`, `share/`, `friends/`, `ToastContext` | Not created; the editor grid and share UI live inside `pages/GameEditorPage.jsx` |
+> | "Basic automated tests" | None |
+>
+> Implemented as planned: two-way friend requests, unfriend deleting shares both ways (`friendService.removeFriend`), owner-only settings/delete and `canEdit` for content (`shareService.checkAccess`), six default categories on create, public games, same-screen play. The [authorization matrix](#-authorization-matrix) holds for games, categories and questions — **not** for sessions, which have no access checks (see [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md#security-what-the-code-actually-does)).
+
 ## 📋 Requirements Summary
 
 ### Authentication

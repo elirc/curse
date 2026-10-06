@@ -1,278 +1,98 @@
 # Jeopardy Game System Architecture
 
+*Checked against the code on 2026-10-06. Where earlier versions of this file described plans (PostgreSQL in production, rate limiting, refresh tokens, polling, Redis), those have been moved to "Not implemented" at the end.*
+
 ## Overview
-This is a full-stack web application that recreates the Jeopardy! game experience. Users can create custom games, share them with friends, and play in real-time multiplayer sessions. The app is built with modern web technologies and follows best practices for scalability and maintainability.
 
-## High-Level Architecture
+A full-stack app for building Jeopardy boards, sharing them with friends, and playing them on one shared screen. A React SPA talks to an Express JSON API, which uses Prisma to read and write a SQLite file.
 
-### 🏗️ Three-Tier Architecture
 ```
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   Frontend      │    │   Backend       │    │   Database      │
-│   (React SPA)   │◄──►│   (Node.js API) │◄──►│   (SQLite)      │
-│                 │    │                 │    │                 │
-│ • User Interface│    │ • Business Logic│    │ • Data Storage │
-│ • Game Playing  │    │ • Authentication │    │ • Relationships│
-│ • Game Creation │    │ • Authorization  │    │ • Sessions     │
-└─────────────────┘    └─────────────────┘    └─────────────────┘
+┌──────────────────┐  /api/* (Vite proxy)  ┌──────────────────┐   Prisma   ┌──────────────────┐
+│ Frontend         │ ───────────────────►  │ Backend          │ ─────────► │ SQLite           │
+│ React 18 + Vite  │ ◄───────────────────  │ Express 4        │ ◄───────── │ prisma/dev.db    │
+│ localhost:5173   │   JSON + Bearer JWT   │ localhost:3001   │            │                  │
+└──────────────────┘                       └──────────────────┘            └──────────────────┘
 ```
 
-## Detailed Component Breakdown
+`frontend/vite.config.js` proxies `/api` to `http://localhost:3001`, and `frontend/src/api/client.js` uses `baseURL: '/api'`, so in development the browser only ever talks to port 5173.
 
-### 🎨 Frontend Layer (React + Vite)
+## Frontend (React + Vite)
 
-**Purpose:** Provides the user interface and handles user interactions
-**Technology:** React 18, Vite, React Router, Axios
+- **Routing:** `src/App.jsx` — one `<Layout>` route wrapping every page; `ProtectedRoute` guards pages that need a login.
+- **State:** two contexts. `context/AuthContext.jsx` holds the user and JWT (persisted in `localStorage`); `context/GameContext.jsx` holds play state for `GameSetupPage` and `GameBoardPage`.
+- **API layer:** `src/api/*.js` — one module per resource on top of the Axios instance in `client.js`. The request interceptor adds `Authorization: Bearer <token>`; the response interceptor unwraps `response.data`, and on a 401 clears storage and redirects to `/login`.
+- **Editor:** `pages/GameEditorPage.jsx` — grid editor with a debounced auto-save (`AUTO_SAVE_DELAY = 1500` ms, timer in a `useRef`).
+- **Play:** `pages/GameSetupPage.jsx` (create session, add players, start) → `pages/GameBoardPage.jsx` (board, `QuestionModal`, `ScorePanel`, `HostControlPanel`).
+- `pages/GameManagementPage.jsx` is not routed and calls a `gameApi.getAll` that does not exist — dead code.
 
-#### Key Components:
+## Backend (Node + Express)
 
-1. **Authentication System**
-   - Login/Register forms
-   - Password reset flow
-   - Google OAuth integration
-   - JWT token management
+Request path: `app.js` → `cors` → `morgan('dev')` → body parsers → route file → (`requireAuth` / `optionalAuth`) → controller → service → Prisma. Unmatched URLs hit `notFoundHandler`; thrown errors reach `errorHandler`.
 
-2. **Game Management**
-   - Dashboard with user's games
-   - Game editor (grid-based question creation)
-   - Game library (owned, shared, public games)
+| Layer | Folder | Responsibility | Example |
+|---|---|---|---|
+| Routes | `src/routes/` | URL + method → controller, attach auth middleware | `gameRoutes.js` |
+| Controllers | `src/controllers/` | Read `req`, call a service, pick a status code | `gameController.deleteGame` |
+| Services | `src/services/` | Business rules and Prisma queries | `gameService.deleteGame` |
+| Middleware | `src/middleware/` | `auth.js` (JWT → `req.user`), `errorHandler.js`, `notFoundHandler.js`, `validate.js` | |
+| Utils | `src/utils/` | `jwt.js`, `password.js` (bcryptjs), `validationSchemas.js` (Joi) | |
 
-3. **Game Playing**
-   - Real-time multiplayer sessions
-   - Question display with auto-reveal
-   - Score tracking
-   - Host controls
+Mounted route groups: `/api/auth`, `/api/users`, `/api/friends`, `/api/games` (with `/api/games/:gameId/shares` nested via `mergeParams`), `/api/sessions`, plus `GET /api/health`. `categoryRoutes.js`, `questionRoutes.js` and `playerRoutes.js` are never mounted.
 
-4. **Social Features**
-   - Friend requests and management
-   - Game sharing (view-only or collaborative editing)
-   - Public game discovery
+**How errors become status codes.** `errorHandler.js` maps Prisma codes (`P2002` → 409, `P2025` → 404, `P2003` → 400), Joi errors → 400, and any error with a `statusCode` property → that code; everything else is a 500. Services throw plain `new Error('...')`, so controllers translate them by *matching the message text* — e.g. `gameController.deleteGame` returns 403 when `error.message.includes('owner')`.
 
-### 🔧 Backend Layer (Node.js + Express)
+**Authorization** lives in `shareService.checkAccess(gameId, userId)`, which returns flags such as `isOwner` and `canEdit`. Game settings and deletion are owner-only; categories and questions need `canEdit` (owner or a share with `canEdit = true`). Sharing requires friendship (`friendService.areFriends`), and removing a friend deletes shares in both directions.
 
-**Purpose:** Handles business logic, data processing, and API endpoints
-**Technology:** Node.js, Express.js, Prisma ORM, JWT, bcrypt
+## Data model (`backend/prisma/schema.prisma`)
 
-#### Architecture Patterns:
+All IDs are `cuid()` strings. Status fields are plain strings because the SQLite provider has no enums.
 
-1. **MVC Pattern (Model-View-Controller)**
-   ```
-   Routes → Controller → Service → Database
-   ```
+| Model | Key fields | Notes |
+|---|---|---|
+| `User` | email, username (both unique), `passwordHash?`, `googleId?` | `passwordHash` is null for "Google" users |
+| `PasswordReset` | token (unique), expiresAt, usedAt | |
+| `FriendRequest` | senderId, receiverId, status `"PENDING"`… | unique per (sender, receiver) |
+| `Friendship` | userId, friendId | stored as **two rows**, one per direction |
+| `Game` | title, ownerId, isPublic, isActive | delete = `isActive = false` |
+| `GameShare` | gameId, userId, canEdit | unique per (game, user) |
+| `Category` | gameId, name, displayOrder | new games get "Category 1"–"Category 6" |
+| `Question` | categoryId, clueText, answer, pointValue, isDailyDouble | unique per (category, pointValue) — one clue per cell |
+| `GameSession` | gameId, hostId?, status `"WAITING"`… | |
+| `Player` | sessionId, name, score, color | players are names, not user accounts |
+| `AnswerAttempt` | sessionId, playerId, questionId, isCorrect, pointsAwarded | |
 
-2. **Layered Architecture:**
-   - **Routes:** Define API endpoints and HTTP methods
-   - **Controllers:** Handle HTTP requests, validate input, return responses
-   - **Services:** Contain business logic and data transformations
-   - **Models:** Database schema and relationships (via Prisma)
+## Data flows
 
-3. **Middleware Pipeline:**
-   ```
-   Request → Auth Middleware → Validation → Controller → Response
-   ```
+**Login.** `POST /api/auth/login` → `authService.login` checks the bcrypt hash → `utils/jwt.generateToken` signs `{ id, email, username }` for 7 days → the frontend stores it in `localStorage` → `requireAuth` verifies it and reloads the user on every protected request.
 
-#### Key Features:
+**Editing a game.** `POST /api/games` creates the game and six categories → the editor renames categories with `PUT /api/games/:gameId/categories/:categoryId` and fills cells with `POST /api/games/:gameId/categories/:categoryId/questions` (an upsert keyed by the cell) → settings changes are auto-saved through `PUT /api/games/:id`.
 
-1. **Authentication & Authorization**
-   - JWT-based session management
-   - Password hashing with bcrypt
-   - Role-based access control
+**Sharing.** `POST /api/friends/request/:userId` → the receiver calls `POST /api/friends/accept/:requestId`, which creates both `Friendship` rows → the owner calls `POST /api/games/:gameId/shares` → the friend sees the game via `GET /api/games/shared`.
 
-2. **Game Management**
-   - CRUD operations for games, categories, questions
-   - User ownership and sharing permissions
-   - Public game visibility
+**Playing.** `POST /api/sessions` → `POST /api/sessions/:id/players` per player → `PUT /api/sessions/:id/start` → for each clue the host marks right or wrong with `POST /api/sessions/:id/answer` (or `/skip`) → `PUT /api/sessions/:id/end`. `submitAnswer` writes an `AnswerAttempt` and increments the player's score in one `prisma.$transaction`. Everything happens on one screen, so there is no polling or WebSocket.
 
-3. **Real-time Sessions**
-   - Game session state management
-   - Player score tracking
-   - Question progression
+## Security: what the code actually does
 
-4. **Social Features**
-   - Friend request system
-   - Game sharing with permissions
-   - User relationships
+In place:
+- Passwords hashed with bcryptjs; `passwordHash` is never returned by `requireAuth`.
+- Prisma parameterizes every query, so there is no SQL string building.
+- CORS limited to `CORS_ORIGIN` (default `http://localhost:5173`).
+- Owner/editor checks on game, category and question writes (`shareService.checkAccess`).
 
-### 💾 Database Layer (SQLite + Prisma)
+Gaps (each one verified in the source):
+- `POST /api/auth/google` trusts `googleId` and `email` from the request body and will link and log into an existing account with that email.
+- `POST /api/auth/forgot-password` returns the reset token in the response.
+- `utils/jwt.js` falls back to a hard-coded secret when `JWT_SECRET` is unset, and `.env.example` does not set it.
+- Session routes use `optionalAuth` with no host or access check: anyone can create a session for any active game ID (receiving every answer), and change scores or end any session whose ID they know.
+- `sessionService.submitAnswer` checks for an existing answer with `findFirst` and then inserts. There is no unique constraint on `(sessionId, questionId)`, so two simultaneous submissions can both pass the check. It also never verifies that the question or player belongs to this session.
+- Joi schemas exist but are only applied in the unmounted `categoryRoutes.js`.
 
-**Purpose:** Persistent data storage and relationships
-**Technology:** SQLite (development), PostgreSQL (production), Prisma ORM
+## Not implemented (mentioned in earlier docs)
 
-#### Core Entities:
+PostgreSQL deployment, rate limiting, refresh tokens, httpOnly-cookie tokens, real Google OAuth (Passport), email sending, route-based code splitting, virtual scrolling, pagination (the public-games query is simply capped with `take: 50`), Redis, WebSockets, CI/CD, and automated tests (`jest`/`supertest` are installed, but there are no test files).
 
-1. **User Management:**
-   ```
-   User {
-     id, username, email, passwordHash
-     games (owned), friends, sharedGames
-   }
-   ```
+## Why these technologies
 
-2. **Game Structure:**
-   ```
-   Game {
-     id, title, description, ownerId, isPublic
-     categories[], sharePermissions[]
-   }
-
-   Category {
-     id, name, gameId
-     questions[]
-   }
-
-   Question {
-     id, categoryId, clueText, answer, pointValue, isDailyDouble
-   }
-   ```
-
-3. **Social Features:**
-   ```
-   Friendship {
-     id, userId, friendId, status (pending/accepted)
-   }
-
-   GameShare {
-     id, gameId, userId, permission (view/edit)
-   }
-   ```
-
-4. **Game Sessions:**
-   ```
-   GameSession {
-     id, gameId, status, currentRound
-     players[], answers[]
-   }
-
-   Player {
-     id, sessionId, userId, name, score, color
-   }
-   ```
-
-## Data Flow Patterns
-
-### 🔐 Authentication Flow
-```
-1. User submits login → Frontend validates → Sends to /api/auth/login
-2. Backend validates credentials → Generates JWT → Returns token
-3. Frontend stores token → Includes in all API requests
-4. Backend middleware verifies token on protected routes
-```
-
-### 🎮 Game Creation Flow
-```
-1. User creates game → Frontend calls /api/games (POST)
-2. Backend creates Game record with ownerId
-3. User edits game → Auto-save debounces changes → Updates via API
-4. User adds questions → Frontend calls /api/games/:id/questions (POST)
-```
-
-### 👥 Social Sharing Flow
-```
-1. User sends friend request → Frontend calls /api/friends/request
-2. Friend accepts → Backend creates Friendship record
-3. User shares game → Frontend calls /api/shares (POST)
-4. Friend sees shared game → Listed in their Shared Games page
-```
-
-### 🎯 Game Playing Flow
-```
-1. Host starts session → Frontend calls /api/sessions (POST)
-2. Players join → Backend adds Player records
-3. Question clicked → Frontend calls /api/sessions/:id/question
-4. Player answers → Frontend calls /api/sessions/:id/answer
-5. Scores update → Real-time via API polling
-```
-
-## Security Considerations
-
-### 🔒 Authentication Security
-- **Password Hashing:** bcrypt with salt rounds
-- **JWT Tokens:** Short expiration, refresh token pattern
-- **HTTPS Only:** All production traffic encrypted
-
-### 🛡️ API Security
-- **Input Validation:** Joi schemas for all inputs
-- **Rate Limiting:** Prevent brute force attacks
-- **CORS:** Configured for frontend domain only
-- **SQL Injection:** Prevented by Prisma ORM
-
-### 🔐 Data Security
-- **Password Storage:** Hashed, never stored in plain text
-- **Personal Data:** Minimal collection, GDPR compliant
-- **Access Control:** Row-level security via user ownership
-
-## Performance Optimizations
-
-### 🚀 Frontend Optimizations
-- **Code Splitting:** Route-based lazy loading
-- **Caching:** Browser caching for static assets
-- **Debouncing:** Auto-save prevents excessive API calls
-- **Virtual Scrolling:** For large game lists
-
-### ⚡ Backend Optimizations
-- **Database Indexing:** Optimized queries with Prisma
-- **Connection Pooling:** Efficient database connections
-- **Caching:** Redis for session data (future enhancement)
-- **Pagination:** Large result sets paginated
-
-### 📊 Database Optimizations
-- **Normalized Schema:** Efficient relationships
-- **Indexing:** Foreign keys and commonly queried fields
-- **Constraints:** Data integrity at database level
-- **Migrations:** Version-controlled schema changes
-
-## Scalability Considerations
-
-### 📈 Horizontal Scaling
-- **Stateless Backend:** No server-side sessions
-- **Database Sharding:** By user ID ranges (future)
-- **CDN:** Static assets distributed globally
-- **Load Balancing:** Multiple backend instances
-
-### 🔄 Future Enhancements
-- **WebSocket Integration:** Real-time multiplayer
-- **Caching Layer:** Redis for frequently accessed data
-- **Background Jobs:** Email notifications, data processing
-- **Monitoring:** Application performance tracking
-
-## Development Workflow
-
-### 🛠️ Development Environment
-- **Version Control:** Git with feature branches
-- **Package Management:** npm for both frontend/backend
-- **Database:** SQLite for development, easy setup
-- **Testing:** Unit tests for critical functions
-
-### 🚀 Deployment Pipeline
-- **CI/CD:** Automated testing and deployment
-- **Environment Config:** Separate configs for dev/staging/prod
-- **Database Migrations:** Automated schema updates
-- **Rollback Strategy:** Quick reversion capabilities
-
-## Technology Choices Rationale
-
-### Why React?
-- **Component-Based:** Reusable UI components
-- **Virtual DOM:** Efficient rendering
-- **Large Ecosystem:** Rich library ecosystem
-- **Modern Patterns:** Hooks, Context, modern JavaScript
-
-### Why Node.js + Express?
-- **JavaScript Everywhere:** Same language frontend/backend
-- **NPM Ecosystem:** Largest package registry
-- **Performance:** Non-blocking I/O, fast for APIs
-- **Developer Experience:** Hot reloading, easy debugging
-
-### Why Prisma + SQLite?
-- **Type Safety:** Generated types prevent runtime errors
-- **Database Agnostic:** Easy migration to PostgreSQL/MySQL
-- **Developer Experience:** Auto-migrations, schema visualization
-- **SQLite for Dev:** No setup required, file-based database
-
-### Why JWT Authentication?
-- **Stateless:** No server-side session storage needed
-- **Scalable:** Works across multiple servers
-- **Secure:** Can include expiration and claims
-- **Standard:** Widely adopted industry standard
-
-This architecture provides a solid foundation for a scalable, maintainable Jeopardy game application with room for future enhancements and real-world deployment.
+- **Express + Prisma + SQLite:** zero-setup local development — no database server, and `prisma db push` creates the tables. Moving to PostgreSQL means changing `provider`/`url` in `schema.prisma`, adding real enums if you want them, and generating fresh migrations.
+- **JWT in an `Authorization` header:** keeps the API stateless and simple for a SPA. The trade-off is that a token in `localStorage` is readable by any script on the page, which is why the original plan wanted an httpOnly cookie.
+- **React Context instead of a state library:** only two pieces of shared state (auth and the current game), so Redux-style tooling would be overhead.

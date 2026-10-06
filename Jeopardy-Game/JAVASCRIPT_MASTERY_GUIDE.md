@@ -2,7 +2,12 @@
 
 ## 📊 Analysis of Required JavaScript Skills
 
-Based on analyzing your Jeopardy Game codebase, here are the **essential JavaScript skills** you need to become a masterful coder:
+These are the JavaScript skills the Jeopardy Game codebase relies on. Two things to know before you start:
+
+- **Sections 1–5 are generic warm-ups with worked answers shown.** They borrow the app's vocabulary (users, games, sessions) but are not copied from it: they use `fetch` where the app uses an Axios instance (`frontend/src/api/client.js`), and a few URLs — `/api/backup/users/:id`, `/api/users/:id/games`, `/api/users/:id/friends` — do not exist in this API. Cover the answer, write your own, then compare.
+- **The [exercises against the real code](#exercises-against-the-real-code) at the end** are the part to do properly: each has a goal and a check you can run.
+
+The backend uses CommonJS (`require` / `module.exports`); the frontend uses ES modules (`import` / `export`, `"type": "module"` in `frontend/package.json`).
 
 ### Core Language Features (Foundational)
 - **Variables & Data Types** - `let`, `const`, strings, numbers, booleans, objects, arrays
@@ -27,14 +32,14 @@ Based on analyzing your Jeopardy Game codebase, here are the **essential JavaScr
 
 ## 🎯 Learning Path: From Novice to Master
 
-### Phase 1: Foundations (1-2 weeks)
-Master these basics before touching the codebase
+### Phase 1: Foundations (sections 1–4)
+Variables, functions, objects and arrays, promises and async.
 
-### Phase 2: Intermediate (2-3 weeks)
-Learn patterns used throughout the app
+### Phase 2: Intermediate (section 5)
+Modules — the guide stops here; there is no written Phase 3.
 
-### Phase 3: Advanced (3-4 weeks)
-Handle complex scenarios and edge cases
+### Then: the real code
+The [exercises against the real code](#exercises-against-the-real-code) take the same skills into `backend/src` and `frontend/src`.
 
 ---
 
@@ -45,8 +50,8 @@ Handle complex scenarios and edge cases
 **Why Important:** Used everywhere in your codebase for storing user data, game state, API responses, etc.
 
 **Key Concepts:**
-- `let` - changeable variables
-- `const` - unchangeable variables
+- `let` - a binding you can reassign
+- `const` - a binding you cannot reassign. The *value* is not frozen: `const game = { title: 'A' }; game.title = 'B';` is fine. Only `game = {...}` is an error.
 - String, Number, Boolean, Object, Array, null, undefined
 
 ### Practice Exercise 1.1: User Registration Data
@@ -1003,7 +1008,7 @@ async function apiCallWithRetry(url, options = {}, maxRetries = 3) {
 
             // Wait before retry (exponential backoff)
             if (attempt < maxRetries) {
-                const delay = Math.pow(2, attempt) * 1000; // 2s, 4s, 8s...
+                const delay = Math.pow(2, attempt) * 1000; // 2s, then 4s (with maxRetries = 3)
                 await new Promise(resolve => setTimeout(resolve, delay));
             }
         }
@@ -1735,4 +1740,56 @@ export function getGamePointValues() {
 
 ---
 
-**Continue to Phase 2 and 3 with more exercises covering array methods, destructuring, error handling, JSON, regular expressions, and more advanced patterns used in your Jeopardy codebase. Each exercise builds your skills progressively toward mastering JavaScript for full-stack development.**
+## Exercises against the real code
+
+Do these after sections 1–5. Each one starts from a real file. Run the commands from the `Jeopardy-Game/` folder; the `node -e` checks need nothing installed, because the files they load have no dependencies.
+
+### R1. Errors that carry their own status code (classes, `instanceof`, middleware)
+
+**Goal:** `gameController.deleteGame` turns a service error into a 403 by checking `error.message.includes('owner')`. If someone rewords the message, that silently becomes a 500. Write a `class HttpError extends Error` whose constructor takes `(statusCode, message)`, and show that `backend/src/middleware/errorHandler.js` already respects it — it has an `if (err.statusCode)` branch.
+
+**Hints:** call `super(message)` before you set `this.statusCode`. Read `errorHandler.js` top to bottom first: which branch wins if an error has both a Prisma `code` and a `statusCode`?
+
+**Check:** this prints `403 Only the owner can delete games`:
+
+```bash
+node -e "const h=require('./backend/src/middleware/errorHandler'); console.error=()=>{}; const res={status(c){this.c=c;return this},json(b){console.log(this.c,b.error)}}; h(Object.assign(new Error('Only the owner can delete games'),{statusCode:403}),{},res)"
+```
+
+Replace `Object.assign(...)` with `new HttpError(403, 'Only the owner can delete games')` (paste your class in front of it inside the quotes) and you should get the same line. Remove the status code and it prints `500`.
+
+### R2. Usernames from display names (strings, regex, loops, `Set`)
+
+**Goal:** `generateUniqueUsername` in `backend/src/services/authService.js` lowercases a name, strips everything except `a-z0-9`, then adds `1`, `2`, … until the name is free. Rewrite it as a pure function `makeUsername(baseName, takenSet)` that does not touch the database.
+
+**Hints:** the original builds the regex `/[^a-z0-9]/g`. Feed it a name written only in non-Latin characters and look at what comes back.
+
+**Check:** run the original sanitizing step:
+
+```bash
+node -e "const s=b=>b.toLowerCase().replace(/[^a-z0-9]/g,''); console.log(JSON.stringify([s('John Doe'),s('José!'),s('李雷')]))"
+```
+
+It prints `["johndoe","jos",""]`. Your version must return `johndoe1` when `johndoe` is already taken, and must not return an empty string for `李雷`. Pick a fallback such as `player`, and write one sentence explaining why the empty string is a bug.
+
+### R3. A check-then-insert race (async/await, transactions)
+
+**Goal:** read `submitAnswer` in `backend/src/services/sessionService.js`. It calls `findFirst` to see whether the question was already answered, then creates an `AnswerAttempt` and updates the score in a `$transaction`. Write down an interleaving of two simultaneous requests for the same question that awards points twice. Then propose a fix that the database enforces.
+
+**Hints:** the `$transaction` only wraps the two writes, not the earlier `findFirst`. Look at what `schema.prisma` declares as unique on `Question` (`@@unique([categoryId, pointValue])`) and what it declares on `AnswerAttempt` (nothing).
+
+**Check:** your fix adds `@@unique([sessionId, questionId])` to `AnswerAttempt`, so the second insert fails with Prisma error `P2002`. Confirm what the client would see:
+
+```bash
+node -e "const h=require('./backend/src/middleware/errorHandler'); console.error=()=>{}; const res={status(c){this.c=c;return this},json(b){console.log(this.c,b.error)}}; h({code:'P2002',meta:{target:['sessionId','questionId']}},{},res)"
+```
+
+It prints `409 A record with this value already exists`. Stretch: `submitAnswer` also never checks that `playerId` and `questionId` belong to this session's game. Say what a caller could do with that.
+
+### R4. A redirect that loses its parameter (React Router)
+
+**Goal:** `frontend/src/App.jsx` has `<Route path="manage/:gameId" element={<Navigate to="/games/:gameId/edit" replace />} />`. `Navigate` does not fill in `:gameId`, so the user lands on the literal URL `/games/:gameId/edit`. Write a small `RedirectToEditor` component that reads the parameter with `useParams()` and redirects to the real ID.
+
+**Hints:** a component is a function, so it can call the hook and then `return <Navigate to={...} replace />`.
+
+**Check:** with the backend and frontend running (README "Getting Started") and logged in as `alice@example.com` / `password123`, open a game from "My Games" and copy its ID from the `/games/<id>/edit` URL. Visit `http://localhost:5173/manage/<id>`: before your fix the address bar shows `/games/:gameId/edit`; after it, it shows `/games/<id>/edit` and the editor loads that game.

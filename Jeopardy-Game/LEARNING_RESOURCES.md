@@ -8,6 +8,9 @@ I've added extensive educational content to help you understand modern web devel
 - **`SYSTEM_ARCHITECTURE.md`** - Complete system overview (3-tier architecture, data flow, security)
 - **`BUILD_ORDER.md`** - Step-by-step development guide with dependencies explained
 - **`LEARNING_RESOURCES.md`** - This file (what you're reading now)
+- **`JAVASCRIPT_MASTERY_GUIDE.md`** - JavaScript warm-ups, ending with four exercises against this codebase
+- **`REFACTOR_PLAN.md`** - The original feature plan, with a status note on what shipped differently
+- **`README.md`** - Setup (SQLite, `npm run db:push`) and a "Known gaps" list
 
 ### 💻 Code Comments
 I've added **detailed, novice-friendly comments** to key files explaining:
@@ -65,7 +68,7 @@ Start with: AuthContext.jsx (frontend state) or app.js (backend setup)
 
 ### 4. Follow The Data Flow
 ```
-User clicks login → App.jsx routing → AuthContext.jsx login() → authApi.js → backend authService.js → database
+LoginPage.jsx form submit → AuthContext.jsx login() → authApi.js (POST /api/auth/login) → authRoutes.js → authController.login → authService.login → Prisma → SQLite (prisma/dev.db)
 ```
 
 ## 🎯 What Each File Teaches You

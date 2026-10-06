@@ -88,7 +88,7 @@ dotnet restore
 dotnet run
 ```
 
-**Practice:** Clone 5 random GitHub projects and get them running locally.
+**Practice:** Start with the project in this repo: follow `Jeopardy-Game/README.md` → "Getting Started" (it uses SQLite, so there is no database server to install). **Check:** `http://localhost:3001/api/health` returns `{"status":"ok",...}` and you can log in at `http://localhost:5173` as `alice@example.com` / `password123`. Then clone a few other GitHub projects and repeat.
 
 ### 1.4 How to Read Code (Not Write — READ)
 
@@ -105,7 +105,7 @@ This is the #1 skill. You'll spend 80% of your job reading, not writing.
 Copy confusing code and ask me:
 > "Explain what this code does step by step in plain English"
 
-**Practice:** Pick any open-source project. Spend 2 hours just READING without changing anything.
+**Practice:** In `Jeopardy-Game/`, the entry points are `backend/src/app.js` and `frontend/src/main.jsx`. Trace one click end to end — "Delete" on a game: `MyGamesPage.jsx` → `api/gameApi.js` → `routes/gameRoutes.js` → `controllers/gameController.js` → `services/gameService.js`. **Check:** you can say, without looking, why a non-owner gets a 403 and what `deleteGame` actually changes in the database (hint: it does not delete the row). Then spend 2 hours reading another open-source project the same way.
 
 ---
 
